@@ -1,0 +1,139 @@
+"""All Hindsight calls live here: retain, recall and reflect.
+
+One shared memory bank holds the whole company's incident history ("institutional memory").
+
+    retain   store a past incident or a fresh post-mortem
+    recall   find past incidents that look like the alert in front of us
+    reflect  let Hindsight reason across ALL incidents and name the patterns
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from hindsight_client import Hindsight
+
+from .incidents import Incident
+
+BANK_MISSION = (
+    "I am the incident memory of PayNest, an Indian UPI payments company. I remember every "
+    "production incident: the alert, the key log lines, the real root cause, the fix that worked, "
+    "the fixes that did not help, how long it took and who fixed it. I help on-call engineers "
+    "recognise a repeat failure fast, skip fixes that already failed, and spot risky changes."
+)
+
+PATTERN_QUERY = (
+    "Across all incidents, what recurring patterns do you see? Cover: the most common root "
+    "causes, fixes that reliably work, fixes that reliably fail or waste time, and which kinds "
+    "of changes or times (for example Friday evening deploys) tend to cause outages. "
+    "Cite incident ids."
+)
+
+PATTERN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "recurring_causes": {"type": "array", "items": {"type": "string"}},
+        "fixes_that_work": {"type": "array", "items": {"type": "string"}},
+        "fixes_that_fail": {"type": "array", "items": {"type": "string"}},
+        "risky_changes": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["recurring_causes", "fixes_that_work", "fixes_that_fail", "risky_changes"],
+}
+
+
+@dataclass
+class Memory:
+    text: str
+    kind: str = "fact"  # world | experience | observation
+    when: str = ""
+
+
+@dataclass
+class Patterns:
+    text: str
+    data: dict | None = None
+
+
+def narrative(inc: Incident, when: datetime) -> str:
+    """Write an incident the way a post-mortem would, so Hindsight can extract clean facts."""
+    parts = [
+        f"Incident {inc.id} on {when.strftime('%d %b %Y')} ({when.strftime('%A')}), service {inc.service}, "
+        f"severity {inc.sev}.",
+        f"Alert: {inc.alert}.",
+        "Key log lines: " + " | ".join(inc.logs) + ".",
+        f"Root cause: {inc.root_cause}",
+        f"What fixed it: {inc.worked}",
+        f"What did NOT help: {inc.failed}",
+        f"Time to resolve: {inc.minutes} minutes. Resolved by {inc.resolver}.",
+    ]
+    if inc.change:
+        parts.append(f"Triggered by: {inc.change}.")
+    return " ".join(parts)
+
+
+class HindsightMemory:
+    def __init__(self, base_url: str, api_key: str, bank_id: str = "paynest-ops"):
+        self.bank_id = bank_id
+        self._client = Hindsight(base_url=base_url, api_key=api_key, timeout=120.0)
+
+    # ---- setup -------------------------------------------------------------------------
+    def create_bank(self) -> None:
+        self._client.create_bank(
+            bank_id=self.bank_id,
+            name="PayNest incident memory",
+            mission=BANK_MISSION,
+            disposition_skepticism=4,
+            disposition_empathy=2,
+        )
+
+    def delete_bank(self) -> None:
+        self._client.delete_bank(self.bank_id)
+
+    # ---- retain ------------------------------------------------------------------------
+    def retain_incidents(self, incidents: list[Incident], now: datetime | None = None) -> None:
+        """Load past incidents in one batch, each with its real past date."""
+        now = now or datetime.now(timezone.utc)
+        items = []
+        for inc in incidents:
+            when = now - timedelta(days=inc.days_ago)
+            items.append(
+                {
+                    "content": narrative(inc, when),
+                    "timestamp": when.isoformat(),
+                    "context": "Past production incident post-mortem",
+                    "document_id": inc.id,  # re-seeding updates instead of duplicating
+                    "tags": ["incident", inc.service, *inc.tags],
+                }
+            )
+        self._client.retain_batch(bank_id=self.bank_id, items=items)
+
+    def retain_postmortem(self, text: str, service: str) -> None:
+        """Store a fresh post-mortem written after a live incident."""
+        self._client.retain(
+            bank_id=self.bank_id,
+            content=text,
+            timestamp=datetime.now(timezone.utc),
+            context="Post-mortem of a live incident handled with DejaOps",
+            tags=["incident", "live", service],
+        )
+
+    # ---- recall ------------------------------------------------------------------------
+    def recall(self, query: str, limit: int = 6) -> list[Memory]:
+        response = self._client.recall(
+            bank_id=self.bank_id, query=query[:2000], max_tokens=2500, budget="mid"
+        )
+        return [
+            Memory(text=r.text, kind=r.type or "fact", when=str(r.occurred_start or r.mentioned_at or "")[:10])
+            for r in response.results[:limit]
+        ]
+
+    # ---- reflect -----------------------------------------------------------------------
+    def patterns(self) -> Patterns:
+        response = self._client.reflect(
+            bank_id=self.bank_id,
+            query=PATTERN_QUERY,
+            budget="mid",
+            max_tokens=900,
+            response_schema=PATTERN_SCHEMA,
+        )
+        data = response.structured_output if isinstance(response.structured_output, dict) else None
+        return Patterns(text=response.text or "", data=data)

@@ -1,0 +1,113 @@
+# 🚨 DejaOps: the on-call agent that remembers every outage
+
+When production breaks at 3 AM, the fix usually lives in someone's head: "we saw this in October, it was the connection pool, we rolled back." People forget, go on leave, or quit. So teams re-debug the same failures while every minute of downtime costs money.
+
+DejaOps gives the on-call engineer the company's **incident memory**. It uses **[Hindsight](https://github.com/vectorize-io/hindsight)** to remember every past incident (alert, key log lines, real root cause, the fix that worked, the fixes that did not help, time to resolve), then uses **Groq** to reason over the memory when a new alert arrives.
+
+| Memory OFF | Memory ON |
+|---|---|
+| ![memory off](docs/screenshots/memory-off.png) | ![memory on](docs/screenshots/memory-on.png) |
+
+*(Add your screenshots to `docs/screenshots/`.)*
+
+## What it does
+
+- **War room:** paste an alert and its log lines. The agent recalls similar past incidents, names the likely root cause, cites the matching incident ids, lists first actions, and lists fixes to **avoid** because they already failed before.
+- **Memory ON / OFF toggle:** the same model with the same alert, with and without company memory.
+- **Post-mortem loop:** after an incident, save the post-mortem. It is retained and recalled next time, so the agent improves with every incident.
+- **Deploy check:** describe a planned change ("Friday 18:15, doubling the worker count"). The agent warns you using past incidents and learned patterns.
+- **Learned patterns:** Hindsight `reflect` reasons across all incidents and writes down what keeps happening.
+- **Proof tab:** a benchmark on 6 unseen incidents, memory OFF vs ON (see below).
+
+## How Hindsight memory is used
+
+One shared memory bank (`paynest-ops`) holds the company's institutional memory.
+
+| Operation | Where | What for |
+|---|---|---|
+| **`retain`** | `seed.py` loads 14 past incidents, each with its real past date and the incident id as `document_id`. The app retains a fresh post-mortem after every live incident. | Hindsight extracts facts and entities and links them, so one incident becomes many searchable facts. |
+| **`recall`** | Every triage and deploy check queries with the alert text plus log lines. | Finds past incidents with the same root cause even when the wording differs (`QueuePool limit reached` vs `too many clients already`). |
+| **`reflect`** | The "Learned patterns" tab | Returns structured patterns across all incidents: recurring causes, fixes that work, fixes that fail, risky changes. These patterns also feed the deploy check. |
+
+The prompt tells the model to cite only incident ids that appear in the recalled memory, to put previously failed fixes under "avoid", and to say "no precedent" with low confidence when nothing matches.
+
+## Architecture
+
+```
+ alert + logs ──▶ Streamlit (app.py) ──▶ IncidentAgent (dejaops/agent.py)
+                                              │ recall(alert + logs)        ┌──────────────────┐
+                                              ├────────────────────────────▶│ Hindsight Cloud  │
+                                              │◀──── similar incidents ─────│ paynest-ops bank │
+                                              │ reflect() → patterns        │ retain/recall/   │
+                                              │ retain(post-mortem)         │ reflect          │
+                                              ▼                             └──────────────────┘
+                                         Groq LLM (dejaops/llm.py, retries + clear errors)
+```
+
+| File | Job |
+|---|---|
+| `app.py` | Streamlit UI: war room, deploy check, patterns, proof |
+| `dejaops/agent.py` | triage, deploy check, post-mortem |
+| `dejaops/memory.py` | all Hindsight calls in one place |
+| `dejaops/llm.py` | Groq wrapper: retries, readable errors |
+| `dejaops/incidents.py` | the made-up company history and the unseen test incidents |
+| `dejaops/benchmark.py`, `benchmark.py` | memory OFF vs ON measurement |
+| `seed.py` | loads the history into Hindsight |
+| `tests/` | offline tests with a fake memory and a fake model |
+
+## The data is synthetic
+
+PayNest is a fictional UPI payments company. The 14 history incidents and 6 test incidents are made up (connection pool exhaustion, expired TLS certificates, full disks, SMS rate limits, Kafka poison messages, partner-bank throttling, a bad fraud model). The 6 test incidents are never retained into memory.
+
+## Does memory help? The benchmark
+
+```bash
+python seed.py
+python benchmark.py
+```
+
+It runs the 6 unseen incidents twice (memory OFF, memory ON) and a grader model compares each answer with the known root cause. Five are recurrences of an earlier root cause on a different service with different wording. One is genuinely new, to check that memory does not make the agent invent a precedent. It saves `results.json`, which the **Proof** tab shows.
+
+**Results:** _paste the three lines `benchmark.py` prints here after you run it._
+
+Limits: 6 incidents is a small sample, the data is synthetic, and an LLM grades the answers. Treat it as a demonstration of the effect, not a statistic.
+
+## Setup
+
+Needs Python 3.10+ and two keys.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+```
+
+1. **Groq** key: https://console.groq.com/keys
+2. **Hindsight Cloud** key: https://ui.hindsight.vectorize.io, then **Connect**, then **Create API Key**
+3. Put both in `.env` (git-ignored; never commit it).
+
+```bash
+python seed.py          # load the incident history (about a minute)
+python benchmark.py     # optional: measure memory OFF vs ON
+streamlit run app.py    # open http://localhost:8501
+```
+
+```bash
+python seed.py --reset                    # wipe saved post-mortems and start clean
+python -m unittest discover -s tests -v   # offline tests
+```
+
+## 2-minute demo
+
+1. Pick the `refunds-api` sample alert with Memory **OFF** and run triage. You get a generic checklist (restart, scale up).
+2. Turn Memory **ON** and run it again. It says this matches INC-131 and INC-101, rolls back, and marks "restart pods" and "add replicas" as fixes to avoid.
+3. Pick `fraud-service`, the genuinely new incident. It reports no precedent and low confidence.
+4. Open **Deploy check** and press Check risk on the Friday evening change.
+5. Open **Learned patterns** and press Reflect.
+6. Open **Proof** for the OFF vs ON numbers.
+
+## Notes
+
+- All services are simulated. The agent has no access to real infrastructure and only recommends actions for a human to approve.
+- Memory failures never crash a run: the agent falls back to no memory and shows a warning. Groq errors are retried with back-off, then shown as a clear message.
