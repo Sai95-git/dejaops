@@ -12,6 +12,8 @@ from dejaops.llm import GroqLLM, LLMError
 from dejaops.memory import HindsightMemory
 
 st.set_page_config(page_title="DejaOps", page_icon="🚨", layout="wide")
+# Static styling only (no user data goes into this block): bigger text reads better in a screen recording.
+st.markdown("<style>html{font-size:17px}.block-container{padding-top:2rem}</style>", unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -48,8 +50,23 @@ def bullets(title, items):
         st.markdown(f"**{title}**\n" + "\n".join(f"- {x}" for x in items))
 
 
-tab_room, tab_deploy, tab_memory, tab_proof = st.tabs(
-    ["🚨 War room", "🚦 Deploy check", "🧠 Learned patterns", "📊 Proof"])
+def render_triage(res):
+    """Show one triage answer (used by the side-by-side view)."""
+    for w in res.warnings:
+        st.warning(w)
+    d = res.data
+    if not d:
+        st.write(res.raw)
+        return
+    st.markdown(f"**{d.get('summary', '')}**")
+    st.markdown(f"**Likely root cause** ({d.get('confidence', '?')} confidence): {d.get('likely_root_cause', '')}")
+    bullets("Matches past incidents", d.get("matches"))
+    bullets("First actions", d.get("first_actions"))
+    bullets("Avoid (already failed before)", d.get("avoid"))
+
+
+tab_room, tab_compare, tab_deploy, tab_memory, tab_proof = st.tabs(
+    ["🚨 War room", "⚖️ Side by side", "🚦 Deploy check", "🧠 Learned patterns", "📊 Proof"])
 
 # ---- war room --------------------------------------------------------------------------
 with tab_room:
@@ -120,6 +137,32 @@ with tab_room:
             show_memories(res.recalled, "Hindsight found no similar incidents (no precedent).")
         else:
             st.caption("Recalled incidents will appear here.")
+
+# ---- side by side (made for screen recording) -------------------------------------------
+with tab_compare:
+    st.write("One click, same alert, same model. **Left: no memory. Right: with Hindsight memory.**")
+    pick = st.selectbox("Alert", list(samples), key="compare-pick")
+    c = samples[pick]
+    st.code(c.alert + "\n" + "\n".join(c.logs), language="text")
+    if st.button("⚖️ Compare memory OFF vs ON", type="primary"):
+        off_col, on_col = st.columns(2, gap="large")
+        with off_col:
+            st.subheader("🧊 Memory OFF")
+            with st.spinner("Thinking without memory…"):
+                try:
+                    render_triage(agent.triage(c.alert, c.logs, memory_on=False))
+                except LLMError as exc:
+                    st.error(str(exc))
+        with on_col:
+            st.subheader("🧠 Memory ON")
+            with st.spinner("Recalling past incidents…"):
+                try:
+                    on = agent.triage(c.alert, c.logs, memory_on=True)
+                    render_triage(on)
+                    with st.expander(f"What Hindsight recalled ({len(on.recalled)})"):
+                        show_memories(on.recalled, "No similar incident found (no precedent).")
+                except LLMError as exc:
+                    st.error(str(exc))
 
 # ---- deploy check ----------------------------------------------------------------------
 with tab_deploy:

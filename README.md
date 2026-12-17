@@ -128,12 +128,13 @@ Status: the message parsing, both handlers and the LangGraph node are covered by
 
 ## 2-minute demo
 
-1. Pick the `refunds-api` sample alert with Memory **OFF** and run triage. You get a generic checklist (restart, scale up).
-2. Turn Memory **ON** and run it again. It says this matches INC-131 and INC-101, rolls back, and marks "restart pods" and "add replicas" as fixes to avoid.
-3. Pick `fraud-service`, the genuinely new incident. It reports no precedent and low confidence.
-4. Open **Deploy check** and press Check risk on the Friday evening change.
-5. Open **Learned patterns** and press Reflect.
-6. Open **Proof** for the OFF vs ON numbers.
+1. Open the **Side by side** tab, pick the `refunds-api` alert and press Compare: the left column has no memory, the right column recalls the past incidents. (This is the best view to screen-record.)
+2. Or do it step by step in the War room: pick the `refunds-api` sample alert with Memory **OFF** and run triage. You get a generic checklist (restart, scale up).
+3. Turn Memory **ON** and run it again. It says this matches INC-131 and INC-101, rolls back, and marks "restart pods" and "add replicas" as fixes to avoid.
+4. Pick `fraud-service`, the genuinely new incident. It reports no precedent and low confidence.
+5. Open **Deploy check** and press Check risk on the Friday evening change.
+6. Open **Learned patterns** and press Reflect.
+7. Open **Proof** for the OFF vs ON numbers.
 
 ## Notes
 
