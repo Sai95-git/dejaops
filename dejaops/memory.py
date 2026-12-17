@@ -70,10 +70,32 @@ def narrative(inc: Incident, when: datetime) -> str:
     return " ".join(parts)
 
 
+class _OneShotClient:
+    """A fresh Hindsight client for every call, closed right after.
+
+    The SDK keeps an HTTP session bound to the event loop of the thread that first used it.
+    Streamlit runs every click on a different thread, and Band handlers run in worker threads,
+    so a long-lived client fails with "Event loop is closed" on the second call.
+    """
+
+    def __init__(self, factory):
+        self._factory = factory
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            client = self._factory()
+            try:
+                return getattr(client, name)(*args, **kwargs)
+            finally:
+                client.close()
+
+        return call
+
+
 class HindsightMemory:
     def __init__(self, base_url: str, api_key: str, bank_id: str = "paynest-ops"):
         self.bank_id = bank_id
-        self._client = Hindsight(base_url=base_url, api_key=api_key, timeout=120.0)
+        self._client = _OneShotClient(lambda: Hindsight(base_url=base_url, api_key=api_key, timeout=120.0))
 
     # ---- setup -------------------------------------------------------------------------
     def create_bank(self) -> None:

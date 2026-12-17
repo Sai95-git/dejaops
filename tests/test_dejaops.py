@@ -132,3 +132,29 @@ class RepoRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneShotClientTests(unittest.TestCase):
+    def test_each_call_gets_a_fresh_client_that_is_closed(self):
+        from dejaops.memory import _OneShotClient
+
+        made = []
+
+        class Fake:
+            closed = False
+
+            def recall(self, **kw):
+                return kw
+
+            def close(self):
+                self.closed = True
+
+        def factory():
+            made.append(Fake())
+            return made[-1]
+
+        client = _OneShotClient(factory)
+        self.assertEqual(client.recall(query="a"), {"query": "a"})
+        client.recall(query="b")
+        self.assertEqual(len(made), 2)  # a new client per call
+        self.assertTrue(all(c.closed for c in made))
