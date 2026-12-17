@@ -40,6 +40,25 @@ PATTERN_SCHEMA = {
 }
 
 
+def explain_memory_error(exc: Exception) -> str:
+    """Turn a Hindsight failure into one short sentence that is safe to show in the UI.
+
+    The SDK's own message dumps HTTP headers and the response body, which is unreadable on screen.
+    """
+    status = getattr(exc, "status", None)
+    if status in (401, 403):
+        return "Hindsight rejected the API key. Check HINDSIGHT_API_KEY in your .env file."
+    if status == 404:
+        return "Hindsight could not find the memory bank. Check HINDSIGHT_BANK_ID, then run python seed.py."
+    if status == 429:
+        return "Hindsight is rate limiting requests. Wait a moment and try again."
+    if isinstance(status, int):
+        return f"Hindsight returned an error (HTTP {status}). Try again in a moment."
+    if isinstance(exc, (ConnectionError, TimeoutError)) or "connect" in type(exc).__name__.lower():
+        return "Could not reach Hindsight. Check HINDSIGHT_BASE_URL and your internet connection."
+    return f"Hindsight error ({type(exc).__name__})."
+
+
 @dataclass
 class Memory:
     text: str
@@ -156,9 +175,12 @@ class HindsightMemory:
         """
         query = (
             "A new production alert has fired. Search the incident history for past incidents that share "
-            "its likely root cause, even if the service or the wording differs. For each match give the "
-            "incident id, the root cause, what fixed it and what failed or wasted time. "
-            "If nothing in history matches, say so plainly.\n\n"
+            "its specific root cause (the same failing component and the same mechanism), even if the "
+            "service or the wording differs. For each match give the incident id, the root cause, what "
+            "fixed it and what failed or wasted time. A loose analogy is NOT a match: 'a change was "
+            "deployed', 'a config changed', 'a rollback fixed it' or 'errors went up' on their own do not "
+            "make two incidents the same. If no past incident shares the specific root cause, start your "
+            "answer with 'NO MATCH' and do not list comparable incidents.\n\n"
             f"ALERT: {alert}\nLOGS:\n" + "\n".join(logs)
         )
         response = self._client.reflect(bank_id=self.bank_id, query=query[:3000], budget="mid", max_tokens=700)

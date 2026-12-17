@@ -158,3 +158,45 @@ class OneShotClientTests(unittest.TestCase):
         client.recall(query="b")
         self.assertEqual(len(made), 2)  # a new client per call
         self.assertTrue(all(c.closed for c in made))
+
+
+class FixRegressionTests(unittest.TestCase):
+    def test_no_matches_forces_low_confidence(self):
+        reply = '{"summary": "s", "likely_root_cause": "c", "confidence": "high", "matches": [], ' \
+                '"first_actions": [], "avoid": [], "needs_human": ""}'
+        result = IncidentAgent(FakeMemory(), FakeLLM([reply])).triage("x", ["y"], memory_on=True)
+        self.assertEqual(result.data["confidence"], "low")
+
+    def test_matches_keep_model_confidence(self):
+        result = IncidentAgent(FakeMemory(), FakeLLM()).triage("x", ["y"], memory_on=True)
+        self.assertEqual(result.data["confidence"], "high")
+
+    def test_unicode_dash_ids_are_checked(self):
+        from dejaops.benchmark import cited_ids, cites_unknown_incident
+
+        self.assertTrue(cites_unknown_incident({"matches": ["INC‑999 fake"]}))
+        self.assertTrue(cites_unknown_incident({"matches": ["INC-999 fake"]}))
+        self.assertFalse(cites_unknown_incident({"matches": ["INC‑131 and INC–101"]}))
+        self.assertEqual(cited_ids({"a": "INC‑131, INC-101"}), {"INC-131", "INC-101"})
+
+    def test_memory_errors_are_short_and_readable(self):
+        from dejaops.memory import explain_memory_error
+
+        class ApiError(Exception):
+            def __init__(self, status):
+                super().__init__(f"({status})\nReason: x\nHTTP response headers: <lots of headers>")
+                self.status = status
+
+        self.assertIn("HINDSIGHT_API_KEY", explain_memory_error(ApiError(401)))
+        self.assertIn("HTTP 500", explain_memory_error(ApiError(500)))
+        self.assertIn("Could not reach Hindsight", explain_memory_error(ConnectionError("down")))
+        self.assertNotIn("headers", explain_memory_error(ApiError(401)))
+
+    def test_one_warning_when_all_memory_fails(self):
+        class DeadMemory(FakeMemory):
+            def briefing(self, alert, logs):
+                raise ConnectionError("down")
+
+        result = IncidentAgent(DeadMemory(fail=True), FakeLLM()).triage("x", ["y"], memory_on=True)
+        self.assertEqual(len(result.warnings), 1)
+        self.assertIn("unavailable", result.warnings[0])

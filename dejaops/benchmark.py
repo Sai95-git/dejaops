@@ -37,10 +37,19 @@ class Row:
 FIELDS = ("root_cause_correct", "fix_correct", "suggested_bad_fix", "invented_precedent")
 
 
+# Models often write ids with a Unicode hyphen (U+2011 "INC‑131"), so accept every dash-like character.
+INCIDENT_ID = re.compile(r"INC\s?[-‐-―−﹘﹣－]\s?(\d+)", re.IGNORECASE)
+
+
+def cited_ids(answer: dict | None) -> set[str]:
+    """Every incident id the answer mentions, normalised to INC-123."""
+    text = json.dumps(answer or {}, ensure_ascii=False)  # keep U+2011 as a character, not "\\u2011"
+    return {f"INC-{n}" for n in INCIDENT_ID.findall(text)}
+
+
 def cites_unknown_incident(answer: dict | None) -> bool:
     """True if the answer cites an incident id (INC-123) that does not exist in the history."""
-    text = json.dumps(answer or {})
-    return any(i not in BY_ID for i in re.findall(r"INC-\d+", text))
+    return any(i not in BY_ID for i in cited_ids(answer))
 
 
 def grade(llm, case: HeldOut, answer: dict | None, raw: str) -> dict:

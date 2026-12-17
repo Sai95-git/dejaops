@@ -9,7 +9,7 @@ from dejaops.agent import IncidentAgent
 from dejaops.config import ConfigError, load_settings
 from dejaops.incidents import HELD_OUT
 from dejaops.llm import GroqLLM, LLMError
-from dejaops.memory import HindsightMemory
+from dejaops.memory import HindsightMemory, explain_memory_error
 
 st.set_page_config(page_title="DejaOps", page_icon="🚨", layout="wide")
 # Static styling only (no user data goes into this block): bigger text reads better in a screen recording.
@@ -200,7 +200,7 @@ with tab_memory:
                 try:
                     st.session_state["patterns"] = agent.memory.patterns()
                 except Exception as exc:
-                    st.error(f"Could not reflect: {exc}")
+                    st.error(f"Could not reflect. {explain_memory_error(exc)}")
         p = st.session_state.get("patterns")
         if p and p.data:
             bullets("Recurring root causes", p.data.get("recurring_causes"))
