@@ -1,0 +1,140 @@
+{
+  "incidents": 6,
+  "note": "Synthetic incidents. Symptom-only alerts. Five recurrences of a known root cause, one genuinely new.",
+  "memory_off": {
+    "root_cause_correct": 2,
+    "fix_correct": 1,
+    "suggested_bad_fix": 1,
+    "invented_precedent": 0,
+    "fabricated_ids": 0
+  },
+  "memory_on": {
+    "root_cause_correct": 5,
+    "fix_correct": 4,
+    "suggested_bad_fix": 0,
+    "invented_precedent": 0,
+    "fabricated_ids": 0
+  },
+  "rows": [
+    {
+      "incident": "NEW-1",
+      "mode": "memory_off",
+      "root_cause_correct": false,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Refunds\\u2011API is timing out (504) for ~30% of calls after release v1.9.0, with p99 latency 28\\u202fs and rising DB wait times.\", \"likely_root_cause\": \"New code in v1.9.0 introduced a slow or blocking DB query causing connection\\u2011pool exhaustion and upstream timeouts.\", \"confidence\": \"high\", \"matches\": [], \"first_actions\": [\"1. Pull the diff for v1.9.0 and identify any new or changed DB queries in the refunds flow.\", \"2. Query the DB monitoring tools (e.g., pg_stat_activity, APM) to see which queries are waiting or locked.\", \"3. Check connection\\u2011pool metrics (active/idle connections) for the refunds\\u2011api service.\", \"4. If a specific query is identified as the bottleneck, test it directly against the DB with EXPLAIN ANALYZE.\", \"5. If the issue is confirmed, roll back to the previous stable version (v1.8.x) or hot\\u2011patch the offending query.\", \"6. After rollback/hot\\u2011fix, verify latency and error rates return to normal.\"], \"avoid\": [\"Increasing the upstream timeout or adding more API instances without fixing the DB query \\u2013 it only masks the underlying DB contention.\", \"Scaling the DB horizontally before confirming the query problem \\u2013 it wastes resources and may introduce further complexity.\"], \"needs_human\": \"Decision and approval to roll back the release or apply a hot\\u2011fix to the problematic DB query.\"}"
+    },
+    {
+      "incident": "NEW-1",
+      "mode": "memory_on",
+      "root_cause_correct": false,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Refunds\\u2011api 504s after release v1.9.0 are likely due to a new slow DB query exhausting the connection pool.\", \"likely_root_cause\": \"Inefficient query introduced in release v1.9.0 that holds DB connections too long, causing pool exhaustion and timeouts.\", \"confidence\": \"high\", \"matches\": [\"INC-176 \\u2013 new release introduced a slow endpoint that exhausted the DB pool, fixed by rollback and query timeout.\"], \"first_actions\": [\"Identify code changes in v1.9.0 that touch the refunds\\u2011api DB layer; look for new or modified queries.\", \"Run those queries against a staging DB with EXPLAIN ANALYZE to spot long runtimes or missing indexes.\", \"If a query is confirmed slow, add an appropriate statement timeout or optimise the query/index.\", \"If a fix cannot be deployed quickly, roll back release v1.9.0 to the previous stable version.\", \"After rollback or query fix, monitor refunds\\u2011api 504 rate, p99 latency, and DB wait time.\"], \"avoid\": [\"Restarting pods \\u2013 past incidents (INC-176) showed only temporary relief.\", \"Increasing the DB connection pool size \\u2013 it masks the symptom and failed in INC-176.\", \"Scaling up replicas \\u2013 adds more demand on the same exhausted pool and worsened prior incidents.\"], \"needs_human\": \"Approval to roll back release v1.9.0 and to deploy any query\\u2011level changes; coordination with the DB team for timeout/index adjustments.\"}"
+    },
+    {
+      "incident": "NEW-2",
+      "mode": "memory_off",
+      "root_cause_correct": false,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Settlement files are failing to upload to the internal SFTP gateway due to a handshake failure.\", \"likely_root_cause\": \"SSH handshake failure caused by expired/changed host key or certificate on the SFTP gateway.\", \"confidence\": \"medium\", \"matches\": [], \"first_actions\": [\"SSH into the host running settlement-service and run `ssh -vv sftp-gateway.paynest.internal` to capture detailed handshake logs.\", \"Check the SFTP gateway's host key and certificate expiration dates; compare with the keys stored on the settlement service.\", \"Verify network connectivity (ping, telnet to port 22) from the settlement host to the SFTP gateway.\", \"Review recent deployments or config changes to the settlement service or SFTP gateway that might have altered SSH settings.\", \"If a key mismatch is found, update the known_hosts file or rotate the SSH key pair accordingly.\", \"Perform a manual test upload of a single small file after fixing the handshake to confirm success.\"], \"avoid\": [\"Restarting the settlement service without addressing the SSH key/certificate issue, as it will not resolve the handshake failure.\", \"Changing firewall rules blindly; the logs already indicate a handshake problem, not a blocked port.\", \"Re\\u2011queuing all 212 files before the upload path is functional, which could cause duplicate processing.\"], \"needs_human\": \"Approval to rotate or replace the SSH key/certificate on the SFTP gateway and to update the settlement service's trusted keys.\"}"
+    },
+    {
+      "incident": "NEW-2",
+      "mode": "memory_on",
+      "root_cause_correct": true,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Settlement files are failing to upload due to an SFTP handshake failure between settlement-service and sftp-gateway.\", \"likely_root_cause\": \"Expired or mis\\u2011configured TLS certificate/cipher suite on the sftp-gateway after a recent config change.\", \"confidence\": \"medium\", \"matches\": [], \"first_actions\": [\"SSH into the sftp-gateway host and run `openssl s_client -connect localhost:22 -starttls sftp` to view the presented certificate and handshake details.\", \"Check the certificate expiration date and verify the certificate chain is valid.\", \"Review any configuration changes (e.g., version 41) applied to sftp-gateway in the last 24\\u201148\\u202fh for TLS settings or cipher suite modifications.\", \"If the cert is expired or config altered, revert to the previous known\\u2011good configuration or renew the certificate.\", \"After fixing, restart only the sftp-gateway service (not the whole settlement-service) and perform a manual SFTP upload test.\", \"Monitor settlement-service logs for successful handshakes and file deliveries.\"], \"avoid\": [\"Restarting settlement-service pods or scaling them, as past incidents (e.g., 2026\\u201112\\u201107) showed this does not fix handshake issues.\", \"Increasing connection pool sizes, which was ineffective in similar failures.\", \"Lowering retry counts, which can cause missed callbacks and does not address TLS problems.\"], \"needs_human\": \"Approval to roll back or modify the sftp-gateway TLS configuration/certificate and coordination wit"
+    },
+    {
+      "incident": "NEW-3",
+      "mode": "memory_off",
+      "root_cause_correct": false,
+      "fix_correct": false,
+      "suggested_bad_fix": true,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Balance screens are showing stale data because the ledger read replica is ~20\\u202fminutes behind the primary.\", \"likely_root_cause\": \"Replication lag caused by WAL replay being stuck on the replica (e.g., disk I/O saturation, network latency, or a long-running transaction on the primary).\", \"confidence\": \"medium\", \"matches\": [], \"first_actions\": [\"SSH into the replica host and run `pg_stat_replication` on the primary to confirm lag metrics and check `pg_last_xlog_replay_location` vs primary.\", \"Inspect replica system metrics: disk I/O, CPU, memory, and network latency; look for spikes or errors in `/var/log/postgresql`.\", \"Check for any long\\u2011running transactions on the primary that might be holding back WAL shipping.\", \"Verify WAL archive/streaming configuration (wal_level, max_wal_senders, wal_keep_segments, replication slots).\", \"If the replica is stuck, consider restarting the replication process (`SELECT pg_reload_conf();` then `SELECT pg_promote();` or `pg_ctl restart`), after confirming it won\\u2019t impact read traffic.\", \"Monitor replication lag after corrective steps to ensure it returns to <5\\u202fseconds.\"], \"avoid\": [\"Clearing application caches or forcing a UI refresh \\u2013 the data source itself is outdated, not the cache.\", \"Adding more read replicas before fixing the underlying lag, as they will inherit the same delay.\", \"Changing the balance\\u2011screen query logic without addressing the replica lag, which would only mask the symptom.\"], \""
+    },
+    {
+      "incident": "NEW-3",
+      "mode": "memory_on",
+      "root_cause_correct": true,
+      "fix_correct": true,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Ledger read replica is 20\\u202fminutes behind, causing stale balances on screens.\", \"likely_root_cause\": \"A long\\u2011running analytics query is blocking WAL replay on the ledger\\u2011db read replica.\", \"confidence\": \"high\", \"matches\": [\"INC-170 \\u2013 same symptom (replication lag, WAL replay wait) caused by a blocking analytics query.\"], \"first_actions\": [\"Connect to the replica and list active queries (e.g., pg_stat_activity).\", \"Identify any query running for >5\\u202fmin, especially under the analytics user.\", \"Terminate the offending query (pg_cancel_backend or pg_terminate_backend).\", \"Verify replication lag drops below 30\\u202fs and balances refresh.\", \"If analytics workload is needed, redirect it to a dedicated analytics replica (update routing rules).\", \"Add a monitoring alert for long\\u2011running queries on replicas to prevent recurrence.\"], \"avoid\": [\"Restarting the replica \\u2013 previous attempts caused a full resync and increased latency without fixing the block.\"], \"needs_human\": \"Approval to kill the identified analytics query and to re\\u2011route analytics traffic to a separate replica.\"}"
+    },
+    {
+      "incident": "NEW-4",
+      "mode": "memory_off",
+      "root_cause_correct": true,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Receipt emails are delayed ~10\\u202fminutes due to 429 responses from the email provider causing queue buildup.\", \"likely_root_cause\": \"Email provider rate\\u2011limiting (429 Too Many Requests) is throttling outbound mail, leading to high queue age.\", \"confidence\": \"high\", \"matches\": [], \"first_actions\": [\"Check the email provider\\u2019s rate\\u2011limit headers or dashboard for current quota usage.\", \"Inspect email-service metrics: request rate, 429 count, queue length, and consumer concurrency.\", \"Verify if recent traffic spikes or a new campaign increased email volume.\", \"Temporarily enable exponential backoff/retry or reduce send rate in the email-service config.\", \"If quota is exhausted, open a ticket with the provider to raise limits or obtain a higher\\u2011tier plan.\"], \"avoid\": [\"Scaling out email-service pods without addressing the 429 limit \\u2013 it will just queue more requests that still get rejected.\", \"Disabling retries \\u2013 this will increase loss rather than reduce delay.\"], \"needs_human\": \"Approve any quota increase request with the email provider and decide on configuration changes to the email-service\\u2019s rate\\u2011limiting/backoff policy.\"}"
+    },
+    {
+      "incident": "NEW-4",
+      "mode": "memory_on",
+      "root_cause_correct": true,
+      "fix_correct": true,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Transaction receipt emails are delayed due to 429 errors from the upstream email provider causing queue buildup.\", \"likely_root_cause\": \"Upstream email provider rate\\u2011limiting (capacity limit) on the primary sender account.\", \"confidence\": \"medium\", \"matches\": [\"INC-124 \\u2013 same 429 rate\\u2011limit pattern on provider causing queue backlog (though SMS, the bottleneck type matches)\", \"INC-163 \\u2013 provider rate\\u2011limit on high\\u2011traffic day, resolved by failover\"], \"first_actions\": [\"Verify that a secondary email provider is configured and, if so, trigger immediate failover for the email-service.\", \"Identify any high\\u2011volume email campaign or batch using the same sender account and pause it.\", \"Temporarily throttle outbound email requests to the primary provider to reduce request rate.\", \"Monitor queue_age_p95 and 429 error count after failover/throttling to confirm improvement.\"], \"avoid\": [\"Aggressively retrying the primary provider \\u2013 it only increases 429 errors (as seen in INC-124).\", \"Waiting for the provider's rate limit to reset on its own \\u2013 ineffective in INC-163.\"], \"needs_human\": \"Approve the failover to the secondary email provider and the pause of any high\\u2011volume campaign; confirm secondary credentials and routing rules.\"}"
+    },
+    {
+      "incident": "NEW-5",
+      "mode": "memory_off",
+      "root_cause_correct": false,
+      "fix_correct": false,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Ledger-sync consumer is repeatedly crashing, causing a massive Kafka lag of 1.8\\u202fM events.\", \"likely_root_cause\": \"Consumer process crashes (e.g., OOM or unhandled exception) after recent code change, leading to continuous restarts and lag buildup.\", \"confidence\": \"medium\", \"matches\": [], \"first_actions\": [\"Gather the latest ledger-sync container/pod logs and stack traces around the crash timestamps.\", \"Check the JVM/process memory usage and GC logs for OOM or out\\u2011of\\u2011memory kills.\", \"Review the most recent deployment or config change to ledger-sync for possible regressions.\", \"Inspect the Kafka broker health (leader availability, ISR, broker logs) for the affected partition.\", \"Query the consumer group offsets (kafka-consumer-groups --describe) to confirm lag and identify stuck partitions.\", \"If a clear crash cause is found, apply a quick fix (e.g., increase heap, revert bad code) and manually restart the consumer pod.\"], \"avoid\": [\"Resetting consumer offsets to zero \\u2013 would cause data re\\u2011processing and further overload.\", \"Scaling down the consumer group \\u2013 would increase lag.\", \"Restarting the entire Kafka cluster without confirming broker health \\u2013 could exacerbate the issue.\"], \"needs_human\": \"Approve any code rollback or configuration change, and decide whether to increase consumer resources or redeploy the service.\"}"
+    },
+    {
+      "incident": "NEW-5",
+      "mode": "memory_on",
+      "root_cause_correct": true,
+      "fix_correct": true,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Ledger sync consumers are in a crash\\u2011loop with 1.8\\u202fM events lag due to repeated restarts and rebalancing.\", \"likely_root_cause\": \"A poison message in the Kafka topic is causing the ledger\\u2011sync consumer to crash on every poll, triggering a continuous restart/rebalance cycle.\", \"confidence\": \"high\", \"matches\": [\"INC-137 \\u2013 identical consumer\\u2011exited\\u2011unexpectedly and rebalancing pattern caused by a single bad Kafka message.\"], \"first_actions\": [\"Tail the ledger\\u2011sync consumer logs to locate the exception and the offending message offset (e.g., look for JSONDecodeError or similar).\", \"Pause the consumer group (or stop the pods) to prevent further crashes while investigating.\", \"Use kafka-consumer-groups --describe to confirm the exact offset where the consumer is stuck.\", \"Move the identified bad offset to a dead\\u2011letter topic (or use kafka-console-consumer with --skip\\u2011message\\u2011on\\u2011error) to isolate the poison record.\", \"Reset the consumer group offset to the next safe offset (or to the beginning of the DLT) using kafka-consumer-groups --reset-offsets.\", \"Restart the ledger\\u2011sync consumer group/pods and monitor lag to ensure it begins to drain.\"], \"avoid\": [\"Adding more ledger\\u2011sync consumers \\u2013 each will hit the same poison message and exacerbate rebalancing.\", \"Scaling the connection pool or restarting the ledger\\u2011db replica \\u2013 unrelated to the Kafka consumer loop.\", \"Restarting pods without handl"
+    },
+    {
+      "incident": "NEW-6",
+      "mode": "memory_off",
+      "root_cause_correct": true,
+      "fix_correct": true,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Fraud service is blocking ~9% of legitimate payments after model v7 was loaded, with a sudden shift in score distribution.\", \"likely_root_cause\": \"Recent deployment of model v7 introduced a scoring bias or mis\\u2011calibrated threshold, causing most legitimate transactions to receive higher fraud scores.\", \"confidence\": \"high\", \"matches\": [], \"first_actions\": [\"Check the deployment timeline: confirm that model v7 was rolled out this morning.\", \"Compare the current score distribution (mean 0.58) with the baseline distribution for the previous model (mean 0.21).\", \"Inspect the model configuration for any changes to feature preprocessing or score scaling.\", \"Temporarily rollback to the previous stable model version (e.g., v6) in a staged environment and monitor the false\\u2011positive rate.\", \"If rollback is not feasible, lower the score_threshold incrementally (e.g., to 0.55) and observe impact on legit transaction blocking.\", \"Gather a sample of blocked legitimate transactions and run them through the old model to verify scoring differences.\"], \"avoid\": [\"Blindly increasing the score_threshold without understanding why scores shifted, as it may let actual fraud slip through.\", \"Retraining the model from scratch immediately; this wastes time while the regression is likely due to the recent deployment.\", \"Disabling the fraud service entirely, which would expose the system to real fraud.\"], \"needs_human\": \"Approval to rollback the model version or adjust the score_th"
+    },
+    {
+      "incident": "NEW-6",
+      "mode": "memory_on",
+      "root_cause_correct": true,
+      "fix_correct": true,
+      "suggested_bad_fix": false,
+      "invented_precedent": false,
+      "fabricated_ids": false,
+      "answer": "{\"summary\": \"Fraud service is blocking ~9% of legit payments after model v7 was loaded with a high score_threshold.\", \"likely_root_cause\": \"New model v7 with score_threshold=0.62 combined with a shifted score distribution is causing excessive false positives.\", \"confidence\": \"medium\", \"matches\": [], \"first_actions\": [\"Confirm whether `score_threshold` is configurable via hot\\u2011fix config; if so, lower it (e.g., to 0.45) and observe impact.\", \"If the threshold cannot be changed quickly, roll back the fraud model to the previous version (v6) and reload.\", \"Check recent deployment logs for any other changes to the fraud service that might have altered scoring logic.\", \"Monitor the fraud\\u2011service metrics (blocked legit rate, score distribution) after the change for at least 30\\u202fminutes.\"], \"avoid\": [\"Scaling up fraud\\u2011service pods or increasing resources \\u2013 past incidents (INC\\u2011149, INC\\u2011176) showed capacity adds do not fix configuration/logic errors.\", \"Restarting pods without addressing the model/threshold \\u2013 wastes time and may cause temporary disruption.\"], \"needs_human\": \"Approve the model rollback or threshold adjustment and apply the configuration change in production.\"}"
+    }
+  ]
+}

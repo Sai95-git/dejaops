@@ -119,12 +119,29 @@ class HindsightMemory:
     # ---- recall ------------------------------------------------------------------------
     def recall(self, query: str, limit: int = 6) -> list[Memory]:
         response = self._client.recall(
-            bank_id=self.bank_id, query=query[:2000], max_tokens=2500, budget="mid"
+            bank_id=self.bank_id, query=query[:2000], max_tokens=1200, budget="mid"
         )
         return [
             Memory(text=r.text, kind=r.type or "fact", when=str(r.occurred_start or r.mentioned_at or "")[:10])
             for r in response.results[:limit]
         ]
+
+    def briefing(self, alert: str, logs: list[str]) -> Memory | None:
+        """Hindsight reflect: it searches the whole bank and writes a short briefing on the alert.
+
+        Plain recall returns loose facts. When an alert only shows symptoms, reflect is much better
+        at finding the past incident with the same root cause.
+        """
+        query = (
+            "A new production alert has fired. Search the incident history for past incidents that share "
+            "its likely root cause, even if the service or the wording differs. For each match give the "
+            "incident id, the root cause, what fixed it and what failed or wasted time. "
+            "If nothing in history matches, say so plainly.\n\n"
+            f"ALERT: {alert}\nLOGS:\n" + "\n".join(logs)
+        )
+        response = self._client.reflect(bank_id=self.bank_id, query=query[:3000], budget="mid", max_tokens=700)
+        text = (response.text or "").strip()
+        return Memory(text=text, kind="reflect briefing", when="") if text else None
 
     # ---- reflect -----------------------------------------------------------------------
     def patterns(self) -> Patterns:

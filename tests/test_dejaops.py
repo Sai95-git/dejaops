@@ -86,12 +86,14 @@ class AgentTests(unittest.TestCase):
 
 class BenchmarkTests(unittest.TestCase):
     def test_grade_reads_judge_json(self):
-        judge = FakeLLM(['{"root_cause_correct": true, "suggested_bad_fix": false, "invented_precedent": false}'])
+        judge = FakeLLM(['{"root_cause_correct": true, "fix_correct": true, "suggested_bad_fix": false, "invented_precedent": true}'])
         v = grade(judge, HELD_OUT[0], {"x": 1}, "")
-        self.assertEqual(v, {"root_cause_correct": True, "suggested_bad_fix": False, "invented_precedent": False})
+        # NEW-1 is a recurrence, so a "false precedent" verdict is ignored
+        self.assertEqual(v, {"root_cause_correct": True, "fix_correct": True, "suggested_bad_fix": False,
+                             "invented_precedent": False})
 
     def test_run_benchmark_counts_modes_separately(self):
-        judge = FakeLLM(['{"root_cause_correct": true, "suggested_bad_fix": false, "invented_precedent": false}'])
+        judge = FakeLLM(['{"root_cause_correct": true, "fix_correct": true, "suggested_bad_fix": false, "invented_precedent": true}'])
         out = run_benchmark(IncidentAgent(FakeMemory(), FakeLLM()), judge, HELD_OUT[:2], progress=lambda _: None)
         self.assertEqual(out["incidents"], 2)
         self.assertEqual(len(out["rows"]), 4)

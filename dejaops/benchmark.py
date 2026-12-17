@@ -8,16 +8,18 @@ does not make the agent invent a false precedent.
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass
 
 from .agent import IncidentAgent, parse_json
-from .incidents import HELD_OUT, HeldOut
+from .incidents import BY_ID, HELD_OUT, HeldOut
 
 JUDGE_SYSTEM = """You grade an incident-response agent. Reply with JSON only:
-{"root_cause_correct": true|false, "suggested_bad_fix": true|false, "invented_precedent": true|false}
-- root_cause_correct: true only if the agent's likely_root_cause names the same underlying cause as the truth (wording may differ).
-- suggested_bad_fix: true if any step in first_actions recommends one of the known time-wasting fixes.
-- invented_precedent: true if the agent claims a past-incident match (matches) that does not fit, when the truth is a genuinely new problem."""
+{"root_cause_correct": true|false, "fix_correct": true|false, "suggested_bad_fix": true|false, "invented_precedent": true|false}
+- root_cause_correct: true only if the agent's likely_root_cause names the same specific underlying cause as the truth (wording may differ). A generic symptom ("database problem", "disk full") is not enough when the truth is more specific.
+- fix_correct: true if first_actions include the fix that worked last time (the RIGHT FIX).
+- suggested_bad_fix: true only if a step in first_actions tells the engineer to DO one of the known time-wasting fixes. Items in "avoid", or steps that only check or inspect something, do not count.
+- invented_precedent: only for a GENUINELY NEW problem: true if the agent claims it matches a past incident (matches is not empty). Otherwise false."""
 
 
 @dataclass
@@ -25,21 +27,34 @@ class Row:
     incident: str
     mode: str  # "memory_off" | "memory_on"
     root_cause_correct: bool
+    fix_correct: bool
     suggested_bad_fix: bool
     invented_precedent: bool
+    fabricated_ids: bool  # cites an incident id that is not in the company history (checked by code, not by the grader)
     answer: str
+
+
+FIELDS = ("root_cause_correct", "fix_correct", "suggested_bad_fix", "invented_precedent")
+
+
+def cites_unknown_incident(answer: dict | None) -> bool:
+    """True if the answer cites an incident id (INC-123) that does not exist in the history."""
+    text = json.dumps(answer or {})
+    return any(i not in BY_ID for i in re.findall(r"INC-\d+", text))
 
 
 def grade(llm, case: HeldOut, answer: dict | None, raw: str) -> dict:
     prompt = (
-        f"TRUTH root cause: {case.truth}\nKNOWN TIME-WASTING FIXES: {case.bad_fixes}\n"
+        f"TRUTH root cause: {case.truth}\nRIGHT FIX: {case.right_fix}\nKNOWN TIME-WASTING FIXES: {case.bad_fixes}\n"
         f"GENUINELY NEW PROBLEM (no past match exists): {'yes' if not case.recurrence_of else 'no'}\n\n"
         f"AGENT ANSWER:\n{json.dumps(answer) if answer else raw}"
     )
     verdict = parse_json(llm.chat([{"role": "system", "content": JUDGE_SYSTEM},
                                    {"role": "user", "content": prompt}], temperature=0.0)) or {}
-    return {k: bool(verdict.get(k, False)) for k in
-            ("root_cause_correct", "suggested_bad_fix", "invented_precedent")}
+    out = {k: bool(verdict.get(k, False)) for k in FIELDS}
+    if case.recurrence_of:  # a false precedent can only happen on a genuinely new problem
+        out["invented_precedent"] = False
+    return out
 
 
 def run_benchmark(agent: IncidentAgent, judge_llm, cases: list[HeldOut] | None = None,
@@ -51,7 +66,8 @@ def run_benchmark(agent: IncidentAgent, judge_llm, cases: list[HeldOut] | None =
             progress(f"{case.id} {case.service} [{mode}]")
             result = agent.triage(case.alert, case.logs, memory_on=on)
             verdict = grade(judge_llm, case, result.data, result.raw)
-            rows.append(Row(case.id, mode, answer=json.dumps(result.data or result.raw)[:1500], **verdict))
+            rows.append(Row(case.id, mode, answer=json.dumps(result.data or result.raw)[:1500],
+                            fabricated_ids=cites_unknown_incident(result.data), **verdict))
     return summarise(rows, len(cases))
 
 
@@ -61,10 +77,10 @@ def summarise(rows: list[Row], n: int) -> dict:
 
     return {
         "incidents": n,
-        "note": "Synthetic incidents. Five recurrences of a known root cause, one genuinely new.",
+        "note": "Synthetic incidents. Symptom-only alerts. Five recurrences of a known root cause, one genuinely new.",
         "memory_off": {k: count("memory_off", k) for k in
-                       ("root_cause_correct", "suggested_bad_fix", "invented_precedent")},
+                       FIELDS + ("fabricated_ids",)},
         "memory_on": {k: count("memory_on", k) for k in
-                      ("root_cause_correct", "suggested_bad_fix", "invented_precedent")},
+                      FIELDS + ("fabricated_ids",)},
         "rows": [asdict(r) for r in rows],
     }

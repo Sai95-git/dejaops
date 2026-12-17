@@ -220,7 +220,9 @@ with tab_proof:
         with open("results.json") as f:
             r = json.load(f)
         n = r["incidents"]
-        c1, c2, c3 = st.columns(3)
+        c0, c1, c2, c3 = st.columns(4)
+        c0.metric("Right fix proposed", f"{r['memory_on']['fix_correct']}/{n}",
+                  f"{r['memory_on']['fix_correct'] - r['memory_off']['fix_correct']:+d} vs memory OFF")
         c1.metric("Root cause found", f"{r['memory_on']['root_cause_correct']}/{n}",
                   f"{r['memory_on']['root_cause_correct'] - r['memory_off']['root_cause_correct']:+d} vs memory OFF")
         c2.metric("Suggested a known-bad fix", f"{r['memory_on']['suggested_bad_fix']}/{n}",
@@ -229,7 +231,8 @@ with tab_proof:
         c3.metric("Invented a false precedent", f"{r['memory_on']['invented_precedent']}/{n}",
                   f"{r['memory_on']['invented_precedent'] - r['memory_off']['invented_precedent']:+d} vs memory OFF",
                   delta_color="inverse")
-        st.bar_chart({"Memory OFF": [r["memory_off"]["root_cause_correct"]],
-                      "Memory ON": [r["memory_on"]["root_cause_correct"]]})
+        st.bar_chart({"Memory OFF": [r["memory_off"]["fix_correct"]],
+                      "Memory ON": [r["memory_on"]["fix_correct"]]})
+        st.caption("Chart: how often the agent proposed the fix that worked last time.")
         with st.expander("Every answer"):
             st.dataframe(r["rows"])

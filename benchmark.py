@@ -34,7 +34,8 @@ def main() -> int:
         r = results[mode]
         print(f"{mode:11s} root cause found {r['root_cause_correct']}/{n} | "
               f"suggested a known-bad fix {r['suggested_bad_fix']}/{n} | "
-              f"invented a precedent {r['invented_precedent']}/{n}")
+              f"invented a precedent {r['invented_precedent']}/{n} | "
+              f"cited a non-existent incident {r['fabricated_ids']}/{n}")
     print("Saved results.json (the app's Proof tab reads it).")
     return 0
 

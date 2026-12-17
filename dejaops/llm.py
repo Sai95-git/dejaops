@@ -21,7 +21,7 @@ _THINK_TAGS = re.compile(r"<think>.*?</think>", re.DOTALL)  # qwen3 prints its r
 
 
 class GroqLLM:
-    def __init__(self, api_key: str, model: str, retries: int = 3):
+    def __init__(self, api_key: str, model: str, retries: int = 5):
         self.model = model
         self.retries = retries
         self._client = Groq(api_key=api_key, timeout=45.0, max_retries=0)
@@ -40,13 +40,26 @@ class GroqLLM:
                 if text:
                     return text
                 last_problem = "the model returned an empty answer"
-            except (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError) as exc:
+            except RateLimitError as exc:
+                last_problem = "RateLimitError (temporary)"
+                if attempt < self.retries - 1:
+                    time.sleep(self._retry_after(exc))  # free tier: wait as long as Groq asks
+                    continue
+            except (APIConnectionError, APITimeoutError, InternalServerError) as exc:
                 last_problem = f"{type(exc).__name__} (temporary)"
             except APIStatusError as exc:  # 400/401/403/404: retrying will not help
                 raise LLMError(self._explain(exc)) from exc
             if attempt < self.retries - 1:
                 time.sleep(2**attempt)  # 1s, 2s
         raise LLMError(f"Groq did not answer after {self.retries} tries: {last_problem}.")
+
+    @staticmethod
+    def _retry_after(exc: RateLimitError) -> float:
+        try:
+            wait = float(exc.response.headers.get("retry-after", ""))
+        except (AttributeError, TypeError, ValueError):
+            wait = 5.0
+        return min(max(wait, 2.0) + 1.0, 60.0)
 
     def _explain(self, exc: APIStatusError) -> str:
         if exc.status_code in (401, 403):

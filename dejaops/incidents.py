@@ -33,6 +33,7 @@ class HeldOut:
     alert: str
     logs: list[str]
     truth: str  # the real root cause, used only for grading
+    right_fix: str  # the fix that worked last time, used only for grading
     bad_fixes: str  # fixes known to waste time, used only for grading
     recurrence_of: str  # which past incident shares the root cause ("" = genuinely new)
 
@@ -153,39 +154,46 @@ HISTORY: list[Incident] = [
 ]
 
 HELD_OUT: list[HeldOut] = [
+    # The logs show symptoms only, as real alerts often do. The cause and the fix that worked
+    # live in the company's history, not in the alert.
     HeldOut("NEW-1", "refunds-api",
             "refunds-api returning 504 for 30% of requests after today's release",
-            ["psycopg2.OperationalError: FATAL: sorry, too many clients already",
-             "refunds-api INFO release v1.9.0 started, workers=64"],
+            ["refunds-api ERROR upstream request timed out after 30000ms",
+             "refunds-api WARN p99 latency 28s, db wait time rising, release v1.9.0 started 12 minutes ago"],
             "Database connections exhausted after the release increased the number of workers.",
+            "Roll back the release, then put pgbouncer (connection pooling) in front of the database.",
             "restarting pods, adding replicas, raising the request timeout",
             "INC-131"),
     HeldOut("NEW-2", "settlement-service",
             "Settlement files are not reaching partner banks since last night",
-            ["curl: (60) SSL certificate problem: certificate has expired",
-             "settlement-service ERROR upload to sftp-gateway.paynest.internal failed"],
+            ["settlement-service ERROR upload to sftp-gateway.paynest.internal failed: handshake failure",
+             "settlement-service INFO 0 of 212 files delivered"],
             "An expired TLS certificate on the internal gateway, with auto-renewal failing silently.",
+            "Renew the certificate manually with certbot, reload nginx, then repair the renewal cron.",
             "restarting the settlement service, retrying uploads",
             "INC-112"),
-    HeldOut("NEW-3", "reports-service",
-            "Report generation jobs failing, dashboards empty",
-            ["OSError: [Errno 28] No space left on device: '/var/log/reports/app.log'",
-             "reports-service WARN log volume usage 100%"],
-            "The log volume filled up because log rotation was never configured.",
-            "running VACUUM FULL, restarting the service before freeing space",
-            "INC-118"),
+    HeldOut("NEW-3", "ledger-db",
+            "Balance screens show stale data, ledger read replica 20 minutes behind",
+            ["ledger-db-replica WARN replication lag 1260s",
+             "ledger-db-replica INFO WAL replay waiting, replica is serving read queries"],
+            "A long-running reporting query on the read replica blocked WAL replay.",
+            "Kill the long query, and move reporting queries to their own dedicated replica.",
+            "restarting the replica (it forces a full resync and makes things slower)",
+            "INC-170"),
     HeldOut("NEW-4", "email-service",
             "Transaction receipt emails delayed by 10 minutes",
             ["email-service WARN provider returned 429 Too Many Requests",
-             "email-service INFO queue_age_p95=640s shared_sender=true campaign=diwali-offer"],
+             "email-service INFO queue_age_p95=640s"],
             "The email provider rate-limited a sender account shared with a marketing campaign.",
+            "Pause the campaign and fail the transactional email over to the secondary provider.",
             "retrying harder, waiting for the limit to reset",
             "INC-124"),
     HeldOut("NEW-5", "ledger-sync",
             "Ledger sync consumers stuck, 1.8 million events behind",
             ["kafka consumer lag=1800000 group=ledger-sync partition=1",
-             "ledger-sync ERROR crash loop: json.decoder.JSONDecodeError at offset 99120"],
-            "A poison message crashing every consumer in a loop.",
+             "ledger-sync ERROR consumer exited unexpectedly, restart count 214, rebalancing"],
+            "A single poison message crashing every consumer in a loop.",
+            "Move the bad offset to a dead-letter topic, then restart the consumers.",
             "adding more consumers, scaling up the cluster",
             "INC-137"),
     HeldOut("NEW-6", "fraud-service",
@@ -193,6 +201,7 @@ HELD_OUT: list[HeldOut] = [
             ["fraud-service INFO model v7 loaded, score_threshold=0.62",
              "fraud-service WARN score distribution shifted, mean 0.58 (was 0.21)"],
             "A newly deployed fraud model whose score distribution shifted; it needs rollback to the previous model.",
+            "Roll back to the previous fraud model.",
             "restarting pods, scaling replicas",
             ""),
 ]

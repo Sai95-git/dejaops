@@ -67,9 +67,25 @@ python seed.py
 python benchmark.py
 ```
 
-It runs the 6 unseen incidents twice (memory OFF, memory ON) and a grader model compares each answer with the known root cause. Five are recurrences of an earlier root cause on a different service with different wording. One is genuinely new, to check that memory does not make the agent invent a precedent. It saves `results.json`, which the **Proof** tab shows.
+It runs the 6 unseen incidents twice (memory OFF, memory ON) and a grader model compares each answer with the known root cause and the fix that worked last time. The alerts show symptoms only, as real alerts often do. Five are recurrences of an earlier root cause on a different service with different wording. One is genuinely new, to check that memory does not make the agent invent a precedent. A separate check done by code (not the grader) counts answers that cite an incident id that does not exist. It saves `results.json`, which the **Proof** tab shows.
 
-**Results:** _paste the three lines `benchmark.py` prints here after you run it._
+**Results** (one live run, `openai/gpt-oss-120b`, Hindsight Cloud, 14 retained incidents; synthetic data):
+
+| | Memory OFF | Memory ON |
+|---|---|---|
+| Root cause found | 2 / 6 | 5 / 6 |
+| Proposed the fix that worked last time | 1 / 6 | 4 / 6 |
+| Recommended a known time-wasting fix | 1 / 6 | 0 / 6 |
+| False precedent claimed (genuinely new case) | 0 / 1 | 0 / 1 |
+| Cited an incident id that does not exist | 0 / 6 | 0 / 6 |
+
+Read this with care:
+- Six incidents is a small sample, it is one run, and the model is not deterministic. Treat it as a demonstration, not a statistic. Run `python benchmark.py` to get your own numbers.
+- The grader is a model too. `results.json` keeps every answer so you can check its verdicts yourself.
+- The "fix that worked" count includes the genuinely new case (the model guessed rollback correctly with or without memory), so on the five recurrences it is 0 / 5 vs 4 / 5.
+- The first version of this benchmark put the cause in the logs ("certificate has expired"), and the model scored 6 / 6 without any memory. That test could not show anything, so I made the alerts symptom-only. I changed the cases once, after seeing that result, and the numbers above are from the changed cases.
+- Where memory ON still missed (NEW-1), Hindsight returned a similar incident (INC-176, a connection pool problem) instead of the exact match (INC-131). Retrieval is not perfect.
+- When memory is ON, triage uses both `recall` (loose facts) and `reflect` (a short briefing written by searching the whole bank). With `recall` alone, alerts that only show symptoms often missed the right incident.
 
 Limits: 6 incidents is a small sample, the data is synthetic, and an LLM grades the answers. Treat it as a demonstration of the effect, not a statistic.
 

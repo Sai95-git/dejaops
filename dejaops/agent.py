@@ -16,11 +16,12 @@ from .memory import Memory, Patterns
 
 SYSTEM = """You are DejaOps, an on-call incident agent at PayNest, an Indian UPI payments company.
 You help an on-call engineer find the root cause fast. Be specific and short.
+You only know incident history if it is given to you below. Never invent incident ids or past incidents.
 Answer with JSON only, using exactly these keys:
 {"summary": "<one sentence>",
  "likely_root_cause": "<your best single hypothesis>",
  "confidence": "low|medium|high",
- "matches": ["<incident id and why it matches>"],
+ "matches": ["<incident id and why it matches; [] if you were given no incident history>"],
  "first_actions": ["<ordered, concrete steps>"],
  "avoid": ["<fixes that will waste time, with the reason>"],
  "needs_human": "<what a human must decide or approve>"}"""
@@ -77,10 +78,18 @@ class IncidentAgent:
         system = SYSTEM
         if memory_on:
             try:
-                recalled = self.memory.recall(f"{alert}\n" + "\n".join(logs))
+                recalled = self.memory.recall(f"{alert}\n" + "\n".join(logs), limit=8)
             except Exception as exc:
                 warnings.append(f"Memory recall failed, continuing without it: {exc}")
-            else:
+            briefing_fn = getattr(self.memory, "briefing", None)
+            if briefing_fn:
+                try:
+                    brief = briefing_fn(alert, logs)
+                    if brief:
+                        recalled = [brief, *recalled]
+                except Exception as exc:
+                    warnings.append(f"Hindsight reflect failed, using recall only: {exc}")
+            if recalled or not warnings:  # memory worked but found nothing = "no precedent"
                 system = SYSTEM + "\n\n" + MEMORY_RULES + "\n\n" + memory_block(recalled)
         raw = self.llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
                             temperature=0.2)
@@ -92,7 +101,7 @@ class IncidentAgent:
         system = DEPLOY_SYSTEM
         if memory_on:
             try:
-                recalled = self.memory.recall(change)
+                recalled = self.memory.recall(change, limit=10)
             except Exception as exc:
                 warnings.append(f"Memory recall failed, continuing without it: {exc}")
             else:
