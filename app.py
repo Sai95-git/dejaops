@@ -231,8 +231,13 @@ with tab_proof:
         c3.metric("Invented a false precedent", f"{r['memory_on']['invented_precedent']}/{n}",
                   f"{r['memory_on']['invented_precedent'] - r['memory_off']['invented_precedent']:+d} vs memory OFF",
                   delta_color="inverse")
-        st.bar_chart({"Memory OFF": [r["memory_off"]["fix_correct"]],
-                      "Memory ON": [r["memory_on"]["fix_correct"]]})
-        st.caption("Chart: how often the agent proposed the fix that worked last time.")
+        import pandas as pd
+
+        chart = pd.DataFrame(
+            {"Memory OFF": [r["memory_off"]["root_cause_correct"], r["memory_off"]["fix_correct"]],
+             "Memory ON": [r["memory_on"]["root_cause_correct"], r["memory_on"]["fix_correct"]]},
+            index=["Root cause found", "Right fix proposed"])
+        st.bar_chart(chart, stack=False)
+        st.caption(f"Chart: out of {n} unseen incidents. Memory OFF vs ON, side by side.")
         with st.expander("Every answer"):
             st.dataframe(r["rows"])
