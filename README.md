@@ -53,6 +53,7 @@ The prompt tells the model to cite only incident ids that appear in the recalled
 | `dejaops/incidents.py` | the made-up company history and the unseen test incidents |
 | `dejaops/benchmark.py`, `benchmark.py` | memory OFF vs ON measurement |
 | `seed.py` | loads the history into Hindsight |
+| `band_agents.py` | the Triage and Comms agents for a Band room |
 | `tests/` | offline tests with a fake memory and a fake model |
 
 ## The data is synthetic
@@ -74,7 +75,7 @@ Limits: 6 incidents is a small sample, the data is synthetic, and an LLM grades 
 
 ## Setup
 
-Needs Python 3.10+ and two keys.
+Needs Python 3.10+ (3.11+ for the optional Band agents) and two keys.
 
 ```bash
 python3 -m venv .venv
@@ -95,8 +96,35 @@ streamlit run app.py    # open http://localhost:8501
 
 ```bash
 python seed.py --reset                    # wipe saved post-mortems and start clean
-python -m unittest discover -s tests -v   # offline tests
+python -m unittest discover -s tests -t . -v   # offline tests
 ```
+
+## Band: a multi-agent war room
+
+The same brain also runs as two agents in a [Band](https://www.band.ai) room, where humans and agents work together and mention each other.
+
+| Agent | Job | Memory use |
+|---|---|---|
+| **DejaOps Triage** | Takes an alert (first line) and log lines (the rest), replies with root cause, first actions and fixes to avoid, then **mentions Comms** | `recall` past incidents. A message starting `resolved: <cause> \| fix: <what worked> \| failed: <what did not> \| minutes: 12` is **retained** as a post-mortem |
+| **DejaOps Comms** | Drafts the customer status update and an internal ETA | `recall` similar incidents and base the ETA on their real time to resolve |
+
+Setup (Python 3.11+):
+
+```bash
+pip install -r requirements-band.txt
+cp agent_config.example.yaml agent_config.yaml   # then fill in the two agents' id and key
+```
+
+1. In the Band web app (app.band.ai) open **Agents**, then **Connect remote agent**. Create `DejaOps Triage` and `DejaOps Comms`. Copy each ID and API key into `agent_config.yaml` (git-ignored) under `dejaops_triage` and `dejaops_comms`.
+2. Start each agent in its own terminal: `python band_agents.py triage` and `python band_agents.py comms`.
+3. Create a room with both agents, then post a message that mentions Triage, for example:
+
+```
+@DejaOps Triage refunds-api 504s after today's release
+psycopg2.OperationalError: FATAL: sorry, too many clients already
+```
+
+Status: the message parsing, both handlers and the LangGraph node are covered by offline tests against the real SDK (`tests/test_band.py`). I could not test the live connection to Band from the build environment. If Triage's mention of Comms does not resolve, set `BAND_COMMS_MENTION` in `.env` to the Comms agent's handle.
 
 ## 2-minute demo
 

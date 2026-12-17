@@ -1,0 +1,8 @@
+# Copy to agent_config.yaml (git-ignored). Register each agent in the Band web app
+# (Agents > Connect remote agent) and paste its ID and API key. Never commit the real file.
+dejaops_triage:
+  agent_id: "<ID of DejaOps Triage>"
+  api_key: "<API key of DejaOps Triage>"
+dejaops_comms:
+  agent_id: "<ID of DejaOps Comms>"
+  api_key: "<API key of DejaOps Comms>"
