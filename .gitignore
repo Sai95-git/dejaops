@@ -16,3 +16,6 @@ __pycache__/
 
 
 agent_config.yaml
+
+# drafts for articles and posts (published elsewhere, not part of the code)
+content/
